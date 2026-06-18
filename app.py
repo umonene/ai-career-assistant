@@ -9,6 +9,18 @@ from interview_feedback import evaluate_interview_answer
 from job_extractor import extract_job_details
 from job_matcher import score_job_match
 
+from auth import (
+    create_users_table,
+    register_user,
+    login_user,
+    is_paid_user,
+    is_admin,
+    is_trial_active,
+    get_trial_days_remaining,
+    has_access,
+    get_all_users
+)
+
 from database import (
     create_table,
     save_application,
@@ -25,6 +37,13 @@ st.set_page_config(
 )
 
 create_table()
+create_users_table()
+
+if "logged_in" not in st.session_state:
+    st.session_state.logged_in = False
+
+if "user" not in st.session_state:
+    st.session_state.user = None
 
 if "company_name" not in st.session_state:
     st.session_state.company_name = ""
@@ -41,8 +60,164 @@ if "work_type" not in st.session_state:
 if "salary" not in st.session_state:
     st.session_state.salary = ""
 
-st.title("🚀 AI Career Assistant")
+
+# =========================
+# Authentication Sidebar
+# =========================
+
+st.sidebar.title("Account")
+
+if not st.session_state.logged_in:
+
+    auth_mode = st.sidebar.radio(
+        "Choose Action",
+        ["Login", "Register"]
+    )
+
+    email = st.sidebar.text_input("Email")
+    password = st.sidebar.text_input("Password", type="password")
+
+    if auth_mode == "Register":
+        if st.sidebar.button("Create Account"):
+
+            if not email or not password:
+                st.sidebar.error("Email and password are required.")
+
+            elif len(password) < 8:
+                st.sidebar.error("Password must be at least 8 characters.")
+
+            else:
+                success, message = register_user(email, password)
+
+                if success:
+                    st.sidebar.success(message)
+                else:
+                    st.sidebar.error(message)
+
+    if auth_mode == "Login":
+        if st.sidebar.button("Login"):
+
+            success, user, message = login_user(email, password)
+
+            if success:
+                st.session_state.logged_in = True
+                st.session_state.user = user
+                st.rerun()
+            else:
+                st.sidebar.error(message)
+
+else:
+
+    user = st.session_state.user
+
+    st.sidebar.success(
+        f"Logged in as:\n\n{user['email']}"
+    )
+
+    st.sidebar.write(f"Role: {user['role']}")
+    st.sidebar.write("Plan: Professional")
+
+    if is_admin(user):
+        st.sidebar.success("Admin Access")
+
+    elif is_paid_user(user):
+        st.sidebar.success("Paid Subscription Active")
+
+    elif is_trial_active(user):
+        days_left = get_trial_days_remaining(user)
+        st.sidebar.info(f"5-Day Trial Active\n\nDays Remaining: {days_left}")
+        st.sidebar.write(f"Trial Expires: {user['trial_expiry']}")
+
+    else:
+        st.sidebar.error("Trial Expired")
+        st.sidebar.warning("Subscribe for $14.99/month to continue.")
+
+    if st.sidebar.button("Logout"):
+        st.session_state.logged_in = False
+        st.session_state.user = None
+        st.rerun()
+
+
+# =========================
+# Public Landing Page
+# =========================
+
+if not st.session_state.logged_in:
+    st.title("AI Career Assistant")
+
+    st.markdown("""
+    ### Land More Interviews with AI
+
+    Use AI-powered tools to:
+
+    ✅ Tailor your resume to any job  
+    ✅ Generate professional cover letters  
+    ✅ Prepare job application answers  
+    ✅ Practice interview questions  
+    ✅ Track your applications  
+
+    ---
+
+    🎁 **Start with a FREE 5-Day Trial**
+
+    Full access to all features.  
+    No credit card required.
+
+    After your trial:
+
+    ## Professional Plan — $14.99/month
+
+    ---
+    """)
+
+    st.warning("Please log in or create an account to continue.")
+    st.stop()
+
+
+# =========================
+# Expired Trial Lock
+# =========================
+
+if not has_access(st.session_state.user):
+    st.title("Subscription Required")
+
+    st.error("Your 5-day free trial has ended.")
+
+    st.markdown("""
+    ### Continue using AI Career Assistant
+
+    **Professional Plan — $14.99/month**
+
+    Includes:
+
+    ✅ Resume Tailoring  
+    ✅ Cover Letter Generation  
+    ✅ Job Application Assistant  
+    ✅ Interview Training  
+    ✅ Application Tracking  
+
+    Stripe payment integration is coming next.
+    """)
+
+    st.stop()
+
+
+# =========================
+# Main App
+# =========================
+
+st.title("AI Career Assistant")
 st.subheader("AI Resume Tailoring Platform")
+
+app_modes = [
+    "Resume Tailoring",
+    "Job Application Assistant",
+    "Interview Training",
+    "Saved Applications"
+]
+
+if is_admin(st.session_state.user):
+    app_modes.append("Admin Dashboard")
 
 target_role = st.selectbox(
     "Select Career Path",
@@ -58,20 +233,60 @@ target_role = st.selectbox(
 
 app_mode = st.selectbox(
     "Select App Mode",
-    [
-        "Resume Tailoring",
-        "Job Application Assistant",
-        "Interview Training",
-        "Saved Applications"
-    ]
+    app_modes
 )
 
 button_label = {
     "Resume Tailoring": "Analyze & Tailor Resume",
     "Job Application Assistant": "Prepare Job Application",
     "Interview Training": "Start Interview Training",
-    "Saved Applications": "View Saved Applications"
+    "Saved Applications": "View Saved Applications",
+    "Admin Dashboard": "View Admin Dashboard"
 }
+
+
+# =========================
+# Admin Dashboard
+# =========================
+
+if app_mode == "Admin Dashboard":
+
+    if st.button(button_label[app_mode]):
+
+        st.write("## Admin Dashboard")
+
+        users = get_all_users()
+
+        total_users = len(users)
+        trial_users = len([u for u in users if u[3] == "trial"])
+        paid_users = len([u for u in users if u[3] == "active"])
+        admin_users = len([u for u in users if u[2] == "admin"])
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Total Users", total_users)
+        col2.metric("Trial Users", trial_users)
+        col3.metric("Paid Users", paid_users)
+        col4.metric("Admins", admin_users)
+
+        st.write("## User List")
+
+        for user_record in users:
+            st.markdown("---")
+            st.write(f"**Email:** {user_record[1]}")
+            st.write(f"**Role:** {user_record[2]}")
+            st.write(f"**Status:** {user_record[3]}")
+            st.write(f"**Plan:** {user_record[4]}")
+            st.write(f"**Trial Start:** {user_record[5]}")
+            st.write(f"**Trial Expiry:** {user_record[6]}")
+            st.write(f"**Created:** {user_record[7]}")
+
+    st.stop()
+
+
+# =========================
+# Normal App UI
+# =========================
 
 st.write("Upload your resume and paste the job description.")
 
@@ -144,6 +359,7 @@ application_notes = st.text_area(
     "Application Notes",
     height=120
 )
+
 
 if st.button(button_label[app_mode]):
 

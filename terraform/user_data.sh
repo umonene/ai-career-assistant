@@ -2,21 +2,21 @@
 set -eux
 
 dnf update -y
-dnf install -y docker git
+dnf install -y docker
 
 systemctl enable --now docker
-usermod -aG docker ec2-user
 
-cd /opt
-git clone https://github.com/YOUR_GITHUB_umonene/ai-career-assistant.git
+docker pull umonene/ai-career-assistant:latest
 
-cd ai-career-assistant
+mkdir -p /opt/ai-career-assistant
 
-docker build -t ai-career-assistant .
+cat > /opt/ai-career-assistant/.env <<EOF
+OPENAI_API_KEY=REPLACE_THIS_ON_EC2
+EOF
 
 docker run -d \
   --name ai-career-assistant \
   -p 8502:8502 \
+  --env-file /opt/ai-career-assistant/.env \
   --restart unless-stopped \
-  -e OPENAI_API_KEY="REPLACE_MANUALLY_ON_EC2"
-  ai-career-assistant
+  umonene/ai-career-assistant:latest
